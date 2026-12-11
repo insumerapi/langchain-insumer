@@ -2,13 +2,16 @@
 
 [![PyPI](https://img.shields.io/pypi/v/langchain-insumer)](https://pypi.org/project/langchain-insumer/) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/insumerapi/langchain-insumer/blob/main/LICENSE)
 
-LangChain tools for [InsumerAPI](https://insumermodel.com/developers/): wallet auth across 37 blockchains. Returns ECDSA-signed booleans without exposing wallet balances. Up to 10 conditions per request, each with its own chainId. Optional Merkle storage proofs for trustless verification.
+Your agent is about to pay a wallet or let it in. It needs to know whether that wallet actually meets the condition first, and it needs an answer someone else can check later. Reading balances yourself means one RPC setup per chain, decimals per token, and a result that only your code ever saw.
 
-**In production:** [AsterPay](https://github.com/AsterPay/erc8183-kya-hook), a non-custodial payments orchestrator settling through licensed EU partners, runs live ERC-8183 agentic-commerce trust checks on InsumerAPI. [Case study](https://insumermodel.com/blog/asterpay-kya-erc8183-attestation-integration.html).
+`langchain-insumer` gives a LangChain agent [InsumerAPI](https://insumermodel.com/developers/) as tools. The agent states a condition ("holds at least 100 USDC on Base", "has a Coinbase Verification", "is a registered ERC-8004 agent") and gets back a signed yes or no that anyone can verify offline.
 
-Also available as: [MCP server](https://www.npmjs.com/package/mcp-server-insumer) (27 tools, npm) | [ElizaOS](https://www.npmjs.com/package/@insumermodel/plugin-eliza) (10 actions, npm) | [ChatGPT plugin](https://chatgpt.com/plugins/plugin_asdk_app_6ac02f0983b0819189bdf9074149a9bb) (OpenAI plugin directory) | [insumer-verify](https://www.npmjs.com/package/insumer-verify) (client-side verification, npm)
-
-**[Full AI Agent Verification API guide](https://insumermodel.com/ai-agent-verification-api/)**: covers all 37 chains, trust profiles, commerce protocols, and signature verification.
+- **37 blockchains.** Up to 10 conditions per request, each on its own chain: 31 EVM chains plus Solana, XRPL and other non-EVM chains.
+- **Signed booleans, no balances.** Each condition comes back met or not met, signed twice: ES256 and a post-quantum ML-DSA-65 signature. Amounts never appear in the response.
+- **Checkable offline.** Verify any result against the published keys with [`insumer-verify`](https://pypi.org/project/insumer-verify/), without calling the API again.
+- **Wallet trust profiles.** One call returns a fact profile organized by dimension (stablecoins, governance, staking and more). No score, no opinion, just cryptographically verifiable evidence.
+- **26 tools, ready for `create_agent`.** Attestation, trust profiles, compliance templates, ACP and UCP discount codes, merchant setup.
+- **A key in one request.** 10 free verifications plus 100 requests a day, no signup form.
 
 ## Install
 
@@ -16,9 +19,7 @@ Also available as: [MCP server](https://www.npmjs.com/package/mcp-server-insumer
 pip install langchain-insumer
 ```
 
-## Get a key: no signup, no dashboard, no password
-
-Two paths. Both return an `insr_live_...` key instantly with 10 free verifications plus 100 requests a day. One free key per email.
+## Get a key
 
 ```bash
 curl -X POST \
@@ -27,11 +28,40 @@ curl -X POST \
   -d '{"email": "you@example.com", "appName": "my-agent", "tier": "free"}'
 ```
 
-Or enter your email on [insumermodel.com](https://insumermodel.com/?utm_source=pypi-langchain-insumer); the key appears inline.
+The response carries an `insr_live_...` key. One free key per email. Or enter your email on [insumermodel.com](https://insumermodel.com/?utm_source=pypi-langchain-insumer) and the key appears inline. Already have one? Manage usage, top up or upgrade at [insumermodel.com/developers/account/](https://insumermodel.com/developers/account/?utm_source=pypi-langchain-insumer).
 
-**Already have a key?** Manage usage, top up, or upgrade at [insumermodel.com/developers/account/](https://insumermodel.com/developers/account/?utm_source=pypi-langchain-insumer).
+```bash
+export INSUMER_API_KEY="insr_live_..."
+```
 
-## Quick Start
+## Give it to an agent
+
+```bash
+pip install langchain langchain-anthropic
+```
+
+```python
+from langchain.agents import create_agent
+from langchain_insumer import InsumerAPIWrapper, InsumerAttestTool
+
+api = InsumerAPIWrapper()  # reads INSUMER_API_KEY
+
+agent = create_agent(
+    model="anthropic:claude-sonnet-5-5",
+    tools=[InsumerAttestTool(api_wrapper=api)],
+    system_prompt="Before acting on a wallet, check its conditions with insumer_attest.",
+)
+
+result = agent.invoke({"messages": [{
+    "role": "user",
+    "content": "Does 0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045 hold at least 1 ETH on Ethereum?",
+}]})
+print(result["messages"][-1].text)
+```
+
+Any chat model LangChain supports works here; swap the `model` string and its provider package. To hand the agent every tool, see [Using All Tools](#using-all-tools).
+
+## Quick Start (no agent)
 
 ```python
 from langchain_insumer import InsumerAPIWrapper
@@ -240,37 +270,15 @@ if (result.valid) {
 
 This reports five verdicts: the ECDSA P-256 signature, condition hash integrity, block freshness, attestation expiry, and the ML-DSA-65 post-quantum signature (`verified`, `refuted`, `absent`, or `unverifiable`; a refuted post-quantum signature always fails, an absent one fails only under a cutoff you set). `insumer-verify` 1.8.1 and later report the post-quantum verdict. The signing keys are fetched from the JWKS endpoint and matched by `kid` and `pqKid`, never by position, so key rotation is handled automatically.
 
-## With a LangChain Agent
+## In production
 
-The agent stack is not installed by this package; add it first:
+[AsterPay](https://github.com/AsterPay/erc8183-kya-hook), a non-custodial payments orchestrator settling through licensed EU partners, runs live ERC-8183 agentic-commerce trust checks on InsumerAPI. [Case study](https://insumermodel.com/blog/asterpay-kya-erc8183-attestation-integration.html).
 
-```bash
-pip install langchain langchain-openai
-```
+Also available as: [MCP server](https://www.npmjs.com/package/mcp-server-insumer) (27 tools, npm) | [ElizaOS](https://www.npmjs.com/package/@insumermodel/plugin-eliza) (10 actions, npm) | [ChatGPT plugin](https://chatgpt.com/plugins/plugin_asdk_app_6ac02f0983b0819189bdf9074149a9bb) (OpenAI plugin directory) | [insumer-verify](https://www.npmjs.com/package/insumer-verify) (client-side verification, npm)
 
-```python
-from langchain_insumer import InsumerAPIWrapper, InsumerAttestTool
-from langchain.agents import AgentExecutor, create_tool_calling_agent
-from langchain_core.prompts import ChatPromptTemplate
-from langchain_openai import ChatOpenAI
+**[Full AI Agent Verification API guide](https://insumermodel.com/ai-agent-verification-api/)**: covers all 37 chains, trust profiles, commerce protocols, and signature verification.
 
-api = InsumerAPIWrapper(api_key="insr_live_your_key_here")
-tools = [InsumerAttestTool(api_wrapper=api)]
-
-llm = ChatOpenAI(model="gpt-4o")
-prompt = ChatPromptTemplate.from_messages([
-    ("system", "You verify on-chain token holdings using InsumerAPI."),
-    ("human", "{input}"),
-    ("placeholder", "{agent_scratchpad}"),
-])
-
-agent = create_tool_calling_agent(llm, tools, prompt)
-executor = AgentExecutor(agent=agent, tools=tools)
-result = executor.invoke({"input": "Does vitalik.eth hold at least 100 USDC on Ethereum?"})
-print(result["output"])
-```
-
-### Without an agent (no LLM required)
+## Calling tools directly
 
 Every tool can be invoked directly. Note that `InsumerAttestTool` takes
 `conditions` as a JSON *string* (the schema an LLM fills), so serialize
